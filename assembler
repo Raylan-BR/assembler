@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -e
+
+# Descobre o diretório raiz onde o script está localizado
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Compila automaticamente caso target/classes ainda não exista
+if [ ! -d "$DIR/target/classes" ]; then
+    mvn -f "$DIR/pom.xml" compile -q
+fi
+
+# Executa o Assembler repassando o caminho do arquivo .asm
+exec java -cp "$DIR/target/classes" assembler.Assembler "$@"
