@@ -2,7 +2,7 @@
 
 Montador (assembler) da linguagem Assembly **Hack** do curso **nand2tetris** (projeto 6). O objetivo é ler um arquivo `.asm` e gerar o `.hack` equivalente, em binário, que pode ser executado no CPUEmulator.
 
-> **Estado atual:** já estão prontas as três partes do montador: o **Parser**, que lê o `.asm` e separa cada instrução em partes, a **SymbolTable**, que troca rótulos e variáveis pelos seus endereços, e o **Code**, que traduz cada parte da instrução para binário. Falta o programa principal que junta as três e grava o `.hack` (veja a seção 8).
+> **Estado atual:** o montador está completo. O **Parser** lê o `.asm` e separa cada instrução em partes, a **SymbolTable** troca rótulos e variáveis pelos seus endereços, o **Code** traduz cada parte da instrução para binário e o **Assembler** junta as três e grava o `.hack`.
 
 ## 1. Integrantes
 
@@ -11,8 +11,9 @@ Montador (assembler) da linguagem Assembly **Hack** do curso **nand2tetris** (pr
 
 ## 2. Pré-requisitos
 
-- **JDK 21 ou superior** (o código usa `record` e `sealed interface`)
-- **Maven 3.9 ou superior (opcional)**: só é necessário para rodar os testes unitários em JUnit 5. Sem o Maven, o projeto compila e roda normalmente com `javac` e `java`, e cada classe se confere pelo próprio autoteste (seção 5).
+- **JDK 21 ou superior** (o código usa `record`, `sealed interface` e `switch` com padrões)
+- **Bash (opcional)**: para usar o script `assembler`. No Windows, use o Git Bash ou o WSL.
+- **Maven 3.9 ou superior (opcional)**: necessário para rodar os testes unitários em JUnit 5 e para a primeira compilação feita pelo script `assembler`. Sem o Maven, o projeto compila e roda normalmente com `javac` e `java`, e cada classe se confere pelo próprio autoteste (seção 6).
 
 Para conferir:
 
@@ -28,7 +29,11 @@ mvn -version   # só se for usar o Maven
 assembler/                           Raiz do projeto
 ├── README.md                        Esta documentação
 ├── pom.xml                          Configuração do Maven (JUnit 5, Java 21)
+├── assembler                        Script bash que compila (se preciso) e roda o montador
+├── .gitignore                       Ignora out/, target/ e os .hack gerados
 ├── src/                             Código-fonte do montador
+│   ├── assembler/                   Programa principal
+│   │   └── Assembler.java           Junta Parser, SymbolTable e Code e grava o .hack
 │   ├── code/                        Tradução para binário
 │   │   └── Code.java                Converte dest, comp, jump e endereços em bits
 │   ├── parser/                      Leitura e análise do .asm
@@ -38,22 +43,42 @@ assembler/                           Raiz do projeto
 └── test/
     ├── unit/                        Testes unitários (JUnit 5, rodados pelo Maven)
     │   └── ParserTest.java          Testes do Parser
-    └── validation/project6/         Programas oficiais do projeto 6 (Add, Max, Rect, Pong)
+    └── validation/project6/         Programas oficiais do projeto 6
+        ├── add/
+        │   └── Add.asm              Soma 2 + 3 (sem símbolos)
+        ├── max/
+        │   ├── Max.asm              Maior de dois números (com símbolos)
+        │   └── MaxL.asm             Mesmo programa, sem símbolos
+        ├── rect/
+        │   ├── Rect.asm             Desenha um retângulo na tela (com símbolos)
+        │   └── RectL.asm            Mesmo programa, sem símbolos
+        └── pong/
+            ├── Pong.asm             Jogo Pong (com símbolos)
+            └── PongL.asm            Mesmo programa, sem símbolos
 ```
+
+Pastas e arquivos gerados ao compilar e rodar (não vão para o Git):
+
+| Caminho | Gerado por |
+|---|---|
+| `target/` | Maven (`mvn compile`, `mvn test`) e pelo script `assembler` |
+| `out/` | `javac -d out ...` (Windows e autotestes) |
+| `*.hack` | O montador, na mesma pasta do `.asm` |
 
 > O projeto não usa o layout padrão do Maven (`src/main/java`). O `pom.xml` aponta o código para `src/` e os testes para `test/`.
 
 ## 4. Como funciona
 
-O montador trabalha em etapas. As três primeiras já existem:
+O montador trabalha em etapas:
 
 ```
-arquivo.asm ──► Parser ──► SymbolTable ──► Code ──► Programa principal ──► arquivo.hack
+arquivo.asm ──► Parser ──► SymbolTable ──► Code ──► Assembler ──► arquivo.hack
 ```
 
 1. O **Parser** lê o texto e devolve uma lista de instruções já separadas em partes.
 2. A **SymbolTable** recebe essa lista e devolve outra, sem os rótulos e com todos os endereços em número.
 3. O **Code** traduz cada parte (`dest`, `comp`, `jump` e o endereço da instrução A) para bits.
+4. O **Assembler** monta a linha de 16 bits de cada instrução e grava o `.hack` ao lado do `.asm`.
 
 ### Parser
 
@@ -158,9 +183,119 @@ Com esses métodos, a linha de 16 bits de cada instrução fica assim:
 | A | `0` + `toBinary15(valor)` | `@2` → `0000000000000010` |
 | C | `111` + `comp` + `dest` + `jump` | `D=D+A` → `111` `0000010` `010` `000` = `1110000010010000` |
 
-## 5. Rodando os testes
+### Assembler
 
-O projeto pode ser testado **com ou sem o Maven**.
+O `Assembler` é o programa principal. Ele junta as três partes:
+
+1. **`main(args)`** recebe o caminho do `.asm`, chama `Parser.parseFile` e passa a lista para `assemble`.
+2. **`assemble(instruções)`** chama `new SymbolTable().resolve(...)` e traduz cada instrução com o `Code`, usando os formatos da tabela acima.
+3. O resultado é gravado em um arquivo com o mesmo nome e a extensão trocada para `.hack`, na mesma pasta do `.asm` (`Pong.asm` → `Pong.hack`). Se o arquivo já existir, ele é sobrescrito.
+
+### Vendo a saída do Parser
+
+Para ver como o `Parser` separa cada instrução, sem gerar o `.hack`, compile com `javac` (seção 5) e passe o caminho de um `.asm` para ele. Ele mostra cada instrução separada em partes, uma por linha:
+
+```bash
+java -cp out parser.Parser caminho/para/Programa.asm
+```
+
+Com o programa de exemplo da seção SymbolTable (acima), a saída começa assim:
+
+```
+A[value=i]
+C[dest=M, comp=1, jump=null]
+A[value=sum]
+C[dest=M, comp=0, jump=null]
+L[symbol=LOOP]
+A[value=i]
+C[dest=D, comp=M, jump=null]
+...
+```
+
+Os comentários, as linhas vazias e os espaços já foram removidos. Os símbolos ainda aparecem como nomes, porque a troca pelos endereços é feita depois, pela `SymbolTable`.
+
+O resultado esperado para cada tipo de linha é:
+
+| Linha no `.asm` | Saída do `Parser` |
+|---|---|
+| `// comentário` ou linha em branco | (ignorada) |
+| `@100` | `A[value=100]` |
+| `@LOOP` | `A[value=LOOP]` |
+| `D=M` | `C[dest=D, comp=M, jump=null]` |
+| `0;JMP` | `C[dest=null, comp=0, jump=JMP]` |
+| `D=D+1;JGT // teste` | `C[dest=D, comp=D+1, jump=JGT]` |
+| `(LOOP)` | `L[symbol=LOOP]` |
+
+## 5. Executando o montador
+
+O montador recebe o caminho de um `.asm` e grava o `.hack` na mesma pasta, com o mesmo nome (`Pong.asm` → `Pong.hack`). Se o `.hack` já existir, ele é sobrescrito. Todos os comandos abaixo são rodados na raiz do projeto.
+
+### Linux (script `assembler`)
+
+```bash
+./assembler test/validation/project6/pong/Pong.asm
+```
+
+Saída:
+
+```
+Arquivo gerado com sucesso: test/validation/project6/pong/Pong.hack
+```
+
+O que o script faz:
+
+1. Se a pasta `target/classes` ainda não existe, compila o projeto com `mvn compile` (só na primeira vez).
+2. Roda `java -cp target/classes assembler.Assembler` com o caminho recebido.
+
+- Se der "permissão negada", rode `chmod +x assembler` uma vez.
+- O script precisa do **Maven** para a primeira compilação.
+
+> **Atenção:** o script só compila quando `target/classes` não existe. Depois de mudar o código, rode `mvn clean compile` antes de usar o script de novo, senão ele roda a versão antiga.
+
+Para montar todos os programas do projeto 6 de uma vez:
+
+```bash
+for f in test/validation/project6/*/*.asm; do ./assembler "$f"; done
+```
+
+### Windows (PowerShell)
+
+O script é bash e não funciona no PowerShell nem no `cmd` (o Windows tenta abrir o arquivo em vez de executar). No Windows, compile com `javac` e chame o `Assembler` direto:
+
+```powershell
+javac -encoding UTF-8 -d out src/parser/Parser.java src/symboltable/SymbolTable.java src/code/Code.java src/assembler/Assembler.java
+java -cp out assembler.Assembler test/validation/project6/pong/Pong.asm
+```
+
+Saída:
+
+```
+Arquivo gerado com sucesso: test\validation\project6\pong\Pong.hack
+```
+
+- O primeiro comando compila o projeto para a pasta `out`. Rode de novo sempre que mudar o código.
+- O segundo monta o arquivo. Para montar outro programa, troque só o caminho do `.asm`.
+- Não precisa de Maven. Os mesmos comandos também funcionam no Linux.
+- O `-encoding UTF-8` é necessário porque o código tem acentos, e o Windows às vezes lê o arquivo com outra codificação.
+- Se preferir usar o script no Windows, rode pelo **Git Bash** ou pelo **WSL**.
+
+### O arquivo gerado
+
+O `.hack` tem uma linha de 16 bits por instrução A ou C (os rótulos não geram linha). Para o `Add.asm`, o início é:
+
+```
+0000000000000010
+1110110000010000
+0000000000000011
+1110000010010000
+...
+```
+
+> Os arquivos `.hack` gerados não vão para o Git (estão no `.gitignore`).
+
+## 6. Testes
+
+O projeto pode ser testado de três formas: testes unitários com Maven, autotestes sem Maven e a montagem dos programas oficiais do projeto 6.
 
 ### Testes unitários (JUnit 5, com Maven)
 
@@ -188,118 +323,62 @@ O que o **`ParserTest`** confere:
 | `rotulo` | `(LOOP)` e `(END) // fim` viram `L` |
 | `parseFileIgnoraComentariosELinhasVazias` | `parseFile` lê um `.asm` temporário e ignora comentários e linhas vazias |
 
-### Autotestes (sem Maven)
-
-Não precisa de Maven nem de nenhuma biblioteca, só do JDK. Cada classe tem um **autoteste** no próprio `main`: rodar a classe sem argumentos confere todos os casos e mostra `ok`. Se algum caso falhar, o programa para com um `AssertionError` mostrando o que veio e o que era esperado.
-
-#### Windows (PowerShell)
-
-Na raiz do projeto:
-
-```powershell
-javac -encoding UTF-8 -d out src/parser/Parser.java src/symboltable/SymbolTable.java src/code/Code.java
-java -cp out parser.Parser
-java -cp out symboltable.SymbolTable
-java -cp out code.Code
-```
-
-> O `-encoding UTF-8` é necessário porque o código tem acentos, e o Windows às vezes lê o arquivo com outra codificação.
-
-#### Linux
-
-Na raiz do projeto, os comandos são os mesmos:
-
-```bash
-javac -encoding UTF-8 -d out src/parser/Parser.java src/symboltable/SymbolTable.java src/code/Code.java
-java -cp out parser.Parser
-java -cp out symboltable.SymbolTable
-java -cp out code.Code
-```
-
-O que os testes cobrem:
-
-- **`Parser`**: os casos do critério de conclusão (`@100`, `D=M`, `0;JMP` e `D=D+1;JGT // teste`), espaços no meio da instrução (`  AM = M - 1  `), rótulo com comentário (`(LOOP) // início`), instrução A com símbolo (`@LOOP`), os métodos `decimal()` e `isNumber()`, e linhas vazias ou só com comentário.
-- **`SymbolTable`**: variáveis (`@i` → 16, `@j` → 17), rótulo declarado antes do uso (`@LOOP` → 2), rótulo usado antes de ser declarado (`@END` → 8), símbolos predefinidos (`@SCREEN` → 16384, `@R5` → 5), número comum (`@7` continua 7), remoção das linhas de rótulo e erro com rótulo repetido.
-- **`Code`**: `dest` e `jump` ausentes (`null` e vazio → `000`), `dest("AMD")` → `111`, `jump("JMP")` → `111`, `comp` com bit `a=0` (`0`, `D+A`) e `a=1` (`D+M`, `!M`), e os limites de `toBinary15` (0, 1 e 32767).
-
-## 6. Lendo um arquivo `.asm`
-
-Depois de compilar (seção 5), passe o caminho de um `.asm` para o `Parser`. Ele mostra cada instrução separada em partes, uma por linha:
-
-```bash
-java -cp out parser.Parser caminho/para/Programa.asm
-```
-
-Com o programa de exemplo da seção 4, a saída começa assim:
-
-```
-A[value=i]
-C[dest=M, comp=1, jump=null]
-A[value=sum]
-C[dest=M, comp=0, jump=null]
-L[symbol=LOOP]
-A[value=i]
-C[dest=D, comp=M, jump=null]
-...
-```
-
-Os comentários, as linhas vazias e os espaços já foram removidos. A troca dos símbolos pelos endereços ainda não aparece na linha de comando: por enquanto, a `SymbolTable` é usada pelo código, com `new SymbolTable().resolve(Parser.parseFile(caminho))`.
-
-## 7. Resultados esperados
-
-Ao rodar `mvn test` (seção 5), o fim da saída deve ser:
+Resultado esperado no fim da saída:
 
 ```
 [INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0
 [INFO] BUILD SUCCESS
 ```
 
-Ao rodar os autotestes, cada classe deve mostrar apenas:
-
-```
-ok
-```
-
-Na leitura de um arquivo (seção 6), o resultado esperado para cada tipo de linha é:
-
-| Linha no `.asm` | Saída do `Parser` |
-|---|---|
-| `// comentário` ou linha em branco | (ignorada) |
-| `@100` | `A[value=100]` |
-| `@LOOP` | `A[value=LOOP]` |
-| `D=M` | `C[dest=D, comp=M, jump=null]` |
-| `0;JMP` | `C[dest=null, comp=0, jump=JMP]` |
-| `D=D+1;JGT // teste` | `C[dest=D, comp=D+1, jump=JGT]` |
-| `(LOOP)` | `L[symbol=LOOP]` |
-
-## 8. Funcionalidades implementadas
-
-- [x] Leitura do arquivo `.asm` linha a linha
-- [x] Remoção de comentários (inteiros e no fim da linha), espaços e linhas vazias
-- [x] Instrução A (`@xxx`), com valor decimal ou símbolo
-- [x] Instrução C (`dest=comp;jump`), com `dest` e `jump` opcionais
-- [x] Rótulos (`(RÓTULO)`)
-- [x] Tabela de símbolos com os símbolos predefinidos (`SP`, `R0`–`R15`, `SCREEN`, `KBD`…)
-- [x] Resolução de rótulos e variáveis em duas passadas (variáveis a partir de 16)
-- [x] Erro para rótulo declarado duas vezes
-- [x] Testes unitários do `Parser` com JUnit 5 (opcionais, rodados pelo Maven)
-- [x] Tradução de `dest`, `comp` e `jump` para binário (módulo `Code`)
-- [x] Conversão do endereço da instrução A para 15 bits
-- [ ] Programa principal que lê o `.asm` e grava o `.hack`
-- [ ] Validação com os programas oficiais do projeto 6 (`Add`, `Max`, `Rect`, `Pong`)
-
-## 9. Resultado dos testes
-
-Resultado do `mvn test`: **5 testes, 0 falhas**.
+Resultado: **5 testes, 0 falhas**.
 
 | Classe de teste | O que foi conferido | Resultado |
 |---|---|---|
 | `ParserTest` (JUnit 5) | `clean`, instruções A e C, rótulos e `parseFile` | ✅ 5/5 passaram |
 
-Resultado dos autotestes: **as três classes mostraram `ok`**.
+### Autotestes (sem Maven)
+
+Não precisa de Maven nem de nenhuma biblioteca, só do JDK. Cada classe tem um **autoteste** no próprio `main`: rodar a classe sem argumentos confere todos os casos e mostra `ok`. Se algum caso falhar, o programa para com um `AssertionError` mostrando o que veio e o que era esperado.
+
+Os comandos são os mesmos no Windows (PowerShell) e no Linux:
+
+```bash
+javac -encoding UTF-8 -d out src/parser/Parser.java src/symboltable/SymbolTable.java src/code/Code.java src/assembler/Assembler.java
+java -cp out parser.Parser
+java -cp out symboltable.SymbolTable
+java -cp out code.Code
+java -cp out assembler.Assembler
+```
+
+O que os autotestes cobrem:
+
+- **`Parser`**: os casos do critério de conclusão (`@100`, `D=M`, `0;JMP` e `D=D+1;JGT // teste`), espaços no meio da instrução (`  AM = M - 1  `), rótulo com comentário (`(LOOP) // início`), instrução A com símbolo (`@LOOP`), os métodos `decimal()` e `isNumber()`, e linhas vazias ou só com comentário.
+- **`SymbolTable`**: variáveis (`@i` → 16, `@j` → 17), rótulo declarado antes do uso (`@LOOP` → 2), rótulo usado antes de ser declarado (`@END` → 8), símbolos predefinidos (`@SCREEN` → 16384, `@R5` → 5), número comum (`@7` continua 7), remoção das linhas de rótulo e erro com rótulo repetido.
+- **`Code`**: `dest` e `jump` ausentes (`null` e vazio → `000`), `dest("AMD")` → `111`, `jump("JMP")` → `111`, `comp` com bit `a=0` (`0`, `D+A`) e `a=1` (`D+M`, `!M`), e os limites de `toBinary15` (0, 1 e 32767).
+- **`Assembler`**: monta de ponta a ponta um programa com instruções A e C, símbolo predefinido (`@R0` → 0) e rótulo (`@END` → 6), e compara as 8 linhas de 16 bits com o esperado.
+
+Resultado esperado: `Parser`, `SymbolTable` e `Code` mostram apenas `ok`, e o `Assembler` mostra:
+
+```
+ok (uso: java assembler.Assembler <arquivo.asm>)
+```
+
+Resultado: **as quatro classes mostraram `ok`**.
 
 | Classe | O que foi conferido | Resultado |
 |---|---|---|
 | `Parser` | Instruções A, C e rótulos, comentários, espaços e linhas vazias | ✅ Passou |
 | `SymbolTable` | Predefinidos, rótulos, variáveis e rótulo repetido | ✅ Passou |
 | `Code` | `dest`, `comp` (bit `a` = 0 e 1), `jump` e limites de `toBinary15` | ✅ Passou |
+| `Assembler` | Montagem de ponta a ponta de um programa pequeno | ✅ Passou |
+
+### Validação com os programas do projeto 6
+
+Cada programa com símbolos tem uma versão `L` sem símbolos. Montando as duas versões (seção 5), os dois `.hack` gerados saíram **idênticos** (conferido com `cmp`), o que mostra que rótulos e variáveis foram resolvidos corretamente:
+
+| Programa | Linhas no `.hack` | Comparação com a versão `L` | Resultado |
+|---|---|---|---|
+| `Add` | 6 | (não tem versão `L`) | ✅ Gerado |
+| `Max` | 16 | `Max.hack` = `MaxL.hack` | ✅ Idênticos |
+| `Rect` | 25 | `Rect.hack` = `RectL.hack` | ✅ Idênticos |
+| `Pong` | 27483 | `Pong.hack` = `PongL.hack` | ✅ Idênticos |
