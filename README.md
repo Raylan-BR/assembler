@@ -4,6 +4,8 @@ Montador (assembler) da linguagem Assembly **Hack** do curso **nand2tetris** (pr
 
 > **Estado atual:** o montador está completo. O **Parser** lê o `.asm` e separa cada instrução em partes, a **SymbolTable** troca rótulos e variáveis pelos seus endereços, o **Code** traduz cada parte da instrução para binário e o **Assembler** junta as três e grava o `.hack`.
 
+Link do Vídeo: [Clique aqui](https://drive.google.com/file/d/1gGvwt4R1Et0EQqp0PUJvLIh4dWplMsMT/view?usp=sharing).
+
 ## 1. Integrantes
 
 - **Raylan Bruno Santana Carvalho** — Matrícula: `20260001132`
